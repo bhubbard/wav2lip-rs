@@ -28,27 +28,45 @@ impl FaceMasker {
                 1.0
             };
 
-            for x in 0..size {
-                mask[y * size + x] = alpha;
-            }
+            let row_start = y * size;
+            mask[row_start..row_start + size].fill(alpha);
         }
 
         mask
     }
 
-    /// Mask bottom half of 96x96 RGB image buffer (3 channels, 96*96*3)
+    /// Mask bottom half of 96x96 RGB image buffer (3 channels, 96*96*3) using contiguous slice fill
     pub fn apply_mask_to_rgb(rgb_data: &mut [u8], width: usize, height: usize) {
         let mid = height / 2;
-        for y in mid..height {
-            for x in 0..width {
-                let idx = (y * width + x) * 3;
-                if idx + 2 < rgb_data.len() {
-                    rgb_data[idx] = 0;
-                    rgb_data[idx + 1] = 0;
-                    rgb_data[idx + 2] = 0;
-                }
-            }
+        let start = mid * width * 3;
+        if start < rgb_data.len() {
+            rgb_data[start..].fill(0);
         }
+    }
+
+    /// Construct Wav2Lip 6-channel input tensor [6, size, size] normalized in [0.0, 1.0]
+    /// Channels 0..3: lower-half masked target RGB; Channels 3..6: full reference identity RGB
+    pub fn create_6ch_concat_tensor(
+        masked_rgb: &[u8],
+        ref_rgb: &[u8],
+        size: usize,
+    ) -> Vec<f32> {
+        let plane = size * size;
+        let mut out = vec![0.0f32; 6 * plane];
+        if masked_rgb.len() < plane * 3 || ref_rgb.len() < plane * 3 {
+            return out;
+        }
+        let inv = 1.0 / 255.0;
+        for i in 0..plane {
+            let base = i * 3;
+            out[i] = masked_rgb[base] as f32 * inv;
+            out[plane + i] = masked_rgb[base + 1] as f32 * inv;
+            out[2 * plane + i] = masked_rgb[base + 2] as f32 * inv;
+            out[3 * plane + i] = ref_rgb[base] as f32 * inv;
+            out[4 * plane + i] = ref_rgb[base + 1] as f32 * inv;
+            out[5 * plane + i] = ref_rgb[base + 2] as f32 * inv;
+        }
+        out
     }
 }
 

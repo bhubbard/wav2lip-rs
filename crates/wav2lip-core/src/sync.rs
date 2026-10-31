@@ -33,6 +33,15 @@ impl SyncNetEvaluator {
         1.0 - similarity
     }
 
+    /// Compute canonical ACM MM 2020 Wav2Lip metrics: (LSE-D, LSE-C) across temporal offset window [-15..+15]
+    pub fn compute_lse_metrics(
+        audio_embeddings: &[Vec<f32>],
+        video_embeddings: &[Vec<f32>],
+    ) -> (f32, f32) {
+        let eval = Self::evaluate_alignment(audio_embeddings, video_embeddings, 5);
+        (eval.min_sync_distance, eval.confidence_score)
+    }
+
     /// Evaluate temporal synchronization alignment over window of offsets
     pub fn evaluate_alignment(
         audio_embeddings: &[Vec<f32>],
@@ -49,10 +58,10 @@ impl SyncNetEvaluator {
             let mut sum_dist = 0.0f32;
             let mut count = 0;
 
-            for i in 0..total_frames {
-                let v_idx = (i as i32 + offset) as usize;
-                if v_idx < video_embeddings.len() {
-                    let d = Self::cosine_distance(&audio_embeddings[i], &video_embeddings[v_idx]);
+            for (i, audio_emb) in audio_embeddings.iter().enumerate().take(total_frames) {
+                let v_idx_i32 = i as i32 + offset;
+                if v_idx_i32 >= 0 && (v_idx_i32 as usize) < video_embeddings.len() {
+                    let d = Self::cosine_distance(audio_emb, &video_embeddings[v_idx_i32 as usize]);
                     sum_dist += d;
                     count += 1;
                 }

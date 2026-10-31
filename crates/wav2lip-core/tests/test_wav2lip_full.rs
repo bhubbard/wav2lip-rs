@@ -1,7 +1,7 @@
 use wav2lip_core::{
-    FaceCropPatch, FaceMasker, HParams, SyncNetEvaluator,
-    TensorShape4D, Wav2LipAudio, Wav2LipGenerator, WeightsManager,
-    WAV2LIP_HOP_SIZE, WAV2LIP_MEL_BANDS, WAV2LIP_MEL_STEP_SIZE, WAV2LIP_SAMPLE_RATE,
+    FaceCropPatch, FaceMasker, HParams, SyncNetEvaluator, TensorShape4D, Wav2LipAudio,
+    Wav2LipGenerator, WeightsManager, WAV2LIP_HOP_SIZE, WAV2LIP_MEL_BANDS, WAV2LIP_MEL_STEP_SIZE,
+    WAV2LIP_SAMPLE_RATE,
 };
 
 #[test]
@@ -47,12 +47,18 @@ fn test_face_lower_half_mask_and_patch() {
 
     // Apply mask to RGB buffer (96 x 96 x 3)
     let mut rgb = vec![255u8; 96 * 96 * 3];
+    let ref_rgb = vec![128u8; 96 * 96 * 3];
     FaceMasker::apply_mask_to_rgb(&mut rgb, 96, 96);
 
     // Top half remains untouched
     assert_eq!(rgb[10 * 96 * 3], 255);
     // Bottom half zeroed
     assert_eq!(rgb[80 * 96 * 3], 0);
+
+    let concat = FaceMasker::create_6ch_concat_tensor(&rgb, &ref_rgb, 96);
+    assert_eq!(concat.len(), 6 * 96 * 96);
+    assert!((concat[0] - 1.0).abs() < 1e-4);
+    assert_eq!(concat[80 * 96], 0.0);
 
     let patch = FaceCropPatch {
         width: 96,
@@ -87,11 +93,15 @@ fn test_syncnet_evaluation_metrics() {
 
     let eval = SyncNetEvaluator::evaluate_alignment(&audio_feats, &video_feats, 3);
     assert_eq!(eval.offset_distances.len(), 7); // -3..=3
+
+    let (lse_d, lse_c) = SyncNetEvaluator::compute_lse_metrics(&audio_feats, &video_feats);
+    assert!(lse_d <= 1.0);
+    assert!(lse_c >= 0.0);
 }
 
 #[test]
 fn test_wav2lip_generator_validation() {
-    let gen = Wav2LipGenerator::new();
+    let gen = Wav2LipGenerator::default();
     assert_eq!(gen.latent_dim, 512);
 
     let valid_audio = TensorShape4D::new(1, 1, 80, 16);
